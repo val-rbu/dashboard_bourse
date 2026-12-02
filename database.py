@@ -17,6 +17,7 @@ Types d'alertes :
 - "volume_anormal" : le volume du jour atteint X fois la moyenne des 20 jours précédents (sens "hausse", seuil = X).
 """
 
+import queue
 import sqlite3
 import threading
 import time
@@ -28,9 +29,11 @@ CHEMIN_BASE = Path(__file__).parent / "bourse.db"
 LISTE_PAR_DEFAUT = ["AAPL", "MSFT", "MC.PA", "TTE.PA"]
 
 _contexte = threading.local()          # la base choisie pour le visiteur en cours
-_verrou_pg = threading.Lock()          # une seule requête à la fois sur la connexion partagée
-_connexions_pg = {}                    # adresse de la base -> [connexion, heure de dernière utilisation]
+TAILLE_RESERVE = 5                     # connexions PostgreSQL ouvertes au plus (plusieurs visiteurs en parallèle)
+_reserves = {}                         # adresse de la base -> {"libres": connexions prêtes, "ouvertes": nombre}
+_verrou_reserve = threading.Lock()
 _tables_pg_creees = set()              # adresses des bases dont les tables existent déjà
+_verrou_tables = threading.Lock()      # une seule préparation des tables à la fois
 
 
 def maintenant():
@@ -71,22 +74,62 @@ def _chemin_sqlite():
 # ---------------------------------------------------------------
 # Connexion
 # ---------------------------------------------------------------
-def _connexion_pg(adresse):
-    """Connexion PostgreSQL gardée ouverte (plus rapide), refaite si la base l'a fermée."""
+def _ouvrir_pg(adresse):
     import psycopg   # importé seulement en ligne : inutile sur le PC
     from psycopg.rows import dict_row
+    return psycopg.connect(adresse, row_factory=dict_row, connect_timeout=15)
 
-    conn, derniere = _connexions_pg.get(adresse, (None, 0))
-    if conn is not None and not conn.closed and time.time() - derniere > 60:
-        try:   # après une pause, Neon a pu couper la connexion : on vérifie
+
+def _prendre_connexion(adresse):
+    """Prend une connexion libre dans la réserve, en ouvre une nouvelle (jusqu'à TAILLE_RESERVE) ou attend."""
+    import psycopg
+    with _verrou_reserve:
+        reserve = _reserves.setdefault(adresse, {"libres": queue.LifoQueue(), "ouvertes": 0})
+    try:
+        conn, derniere = reserve["libres"].get_nowait()
+    except queue.Empty:
+        with _verrou_reserve:
+            peut_ouvrir = reserve["ouvertes"] < TAILLE_RESERVE
+            if peut_ouvrir:
+                reserve["ouvertes"] += 1
+        if not peut_ouvrir:   # toutes occupées : on attend qu'un autre visiteur rende la sienne
+            conn, derniere = reserve["libres"].get(timeout=30)
+        else:
+            try:
+                return _ouvrir_pg(adresse)
+            except Exception:
+                with _verrou_reserve:
+                    reserve["ouvertes"] -= 1
+                raise
+    # Après une pause, Neon a pu couper la connexion : on vérifie, et on la refait si besoin
+    try:
+        if conn.closed or conn.broken:
+            raise psycopg.OperationalError("connexion fermée")
+        if time.time() - derniere > 60:
             conn.execute("SELECT 1")
             conn.commit()
-        except psycopg.Error:
-            conn = None
-    if conn is None or conn.closed or conn.broken:
-        conn = psycopg.connect(adresse, row_factory=dict_row, connect_timeout=15)
-    _connexions_pg[adresse] = [conn, time.time()]
-    return conn
+        return conn
+    except psycopg.Error:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        try:
+            return _ouvrir_pg(adresse)
+        except Exception:
+            with _verrou_reserve:
+                reserve["ouvertes"] -= 1
+            raise
+
+
+def _rendre_connexion(adresse, conn):
+    """Remet la connexion dans la réserve (ou l'oublie si elle est cassée)."""
+    reserve = _reserves[adresse]
+    if conn.closed or conn.broken:
+        with _verrou_reserve:
+            reserve["ouvertes"] -= 1
+        return
+    reserve["libres"].put((conn, time.time()))
 
 
 class _CurseurPg:
@@ -107,14 +150,19 @@ class _CurseurPg:
 def _connexion():
     """Ouvre la base, enregistre les changements à la fin (ou annule tout en cas d'erreur)."""
     if en_ligne():
-        with _verrou_pg:
-            conn = _connexion_pg(_contexte.adresse)
+        adresse = _contexte.adresse
+        conn = _prendre_connexion(adresse)
+        try:
+            yield _CurseurPg(conn)
+            conn.commit()
+        except Exception:
             try:
-                yield _CurseurPg(conn)
-                conn.commit()
-            except Exception:
                 conn.rollback()
-                raise
+            except Exception:
+                pass
+            raise
+        finally:
+            _rendre_connexion(adresse, conn)
         return
     conn = sqlite3.connect(_chemin_sqlite())
     conn.row_factory = sqlite3.Row   # permet de lire une ligne par nom de colonne
@@ -266,10 +314,15 @@ def initialiser():
 def _initialiser_postgres():
     adresse = _contexte.adresse
     if adresse not in _tables_pg_creees:
-        with _connexion() as conn:
-            for requete in TABLES_POSTGRES:
-                conn.execute(requete)
-        _tables_pg_creees.add(adresse)
+        # Beaucoup de visiteurs peuvent arriver en même temps (site qui vient de démarrer) : un seul prépare
+        # les tables, les autres attendent. Le verrou PostgreSQL fait de même avec GitHub Actions.
+        with _verrou_tables:
+            if adresse not in _tables_pg_creees:
+                with _connexion() as conn:
+                    conn.execute("SELECT pg_advisory_xact_lock(424242)")
+                    for requete in TABLES_POSTGRES:
+                        conn.execute(requete)
+                _tables_pg_creees.add(adresse)
 
     utilisateur = utilisateur_courant()
     if utilisateur is None:   # vérificateur automatique : il n'a besoin que des tables

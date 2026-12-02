@@ -309,24 +309,26 @@ COULEUR_BOLLINGER = "#94A3B8"
 # ---------------------------------------------------------------
 # Données (avec une mémoire de 5 minutes pour limiter les demandes)
 # ---------------------------------------------------------------
-@st.cache_data(ttl=300)
+# Cours mis en cache 5 minutes, partagés par tous les visiteurs (moins de demandes à Yahoo). Le nombre
+# maximal d'entrées évite que la mémoire du serveur gratuit déborde quand beaucoup de monde consulte le site.
+@st.cache_data(ttl=300, max_entries=500)
 def recuperer_cours(ticker, periode, intervalle):
     return _recuperer_cours(ticker, periode, intervalle)
 
 
-@st.cache_data(ttl=900)
+@st.cache_data(ttl=900, max_entries=200)
 def liste_actualites(ticker):
     """Actualités de l'action, mises en forme (mémorisées 15 minutes)."""
     return actualites.normaliser(actualites_brutes(ticker), limite=8)
 
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=3600, max_entries=500)
 def chercher(texte):
     """Phrases à proposer dans la liste déroulante pour le texte tapé (mémorisées 1 heure)."""
     return recherche.options(texte, rechercher_actions(texte))
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=300, max_entries=500)
 def resume_du_jour(ticker):
     """Renvoie (dernier cours, variation en % par rapport à la veille), ou None."""
     cours = recuperer_cours(ticker, "5d", "1d")
@@ -489,7 +491,7 @@ def sous_titre_accueil():
     ])
 
 
-@st.cache_data(ttl=86400)
+@st.cache_data(ttl=86400, max_entries=500)
 def infos_action(ticker):
     """(nom de la société, place de cotation) d'après la recherche Yahoo, mémorisés un jour ; ("", "") si inconnus."""
     if ticker in INDICES:
