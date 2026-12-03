@@ -1235,15 +1235,55 @@ with carte:
         unsafe_allow_html=True,
     )
 
+    # Comprendre les indicateurs : pour chacun de ceux cochés, ce qu'il mesure, comment le lire, et ce qu'il dit aujourd'hui
+    dernier_cours = float(cours_aff["Close"].iloc[-1])
+    explications = []   # (couleur, nom, explication, lecture actuelle)
+    if serie_ma50 is not None and not serie_ma50.empty:
+        au_dessus = dernier_cours >= float(serie_ma50.iloc[-1])
+        explications.append((COULEUR_MA50, t("Moyenne mobile 50 jours (MA 50)"),
+            t("Le cours moyen des 50 dernières séances (environ 2 mois et demi). Elle lisse les hauts et les bas "
+              "pour montrer la tendance de fond : un cours au-dessus de sa moyenne est plutôt en hausse."),
+            t("Le cours est au-dessus de la MA 50 : tendance récente plutôt haussière.") if au_dessus
+            else t("Le cours est sous la MA 50 : tendance récente plutôt baissière.")))
+    if serie_ma200 is not None and not serie_ma200.empty:
+        au_dessus = dernier_cours >= float(serie_ma200.iloc[-1])
+        explications.append((COULEUR_MA200, t("Moyenne mobile 200 jours (MA 200)"),
+            t("Le cours moyen des 200 dernières séances (environ 10 mois) : la tendance de long terme. Quand la MA 50 "
+              "passe au-dessus de la MA 200, on parle de « croisement doré », un signal haussier ; en dessous, de signal baissier."),
+            t("Le cours est au-dessus de la MA 200 : tendance de long terme haussière.") if au_dessus
+            else t("Le cours est sous la MA 200 : tendance de long terme baissière.")))
+    elif afficher_ma200:
+        explications.append((COULEUR_MA200, t("Moyenne mobile 200 jours (MA 200)"),
+            t("Le cours moyen des 200 dernières séances (environ 10 mois) : la tendance de long terme."),
+            t("MA200 indisponible : cette action n'a pas encore 200 jours d'historique.")))
+    if bandes is not None and not bandes[0].empty:
+        explications.append((COULEUR_BOLLINGER, t("Bandes de Bollinger"),
+            t("Un couloir autour de la moyenne des 20 dernières séances. La plupart du temps, le cours reste dedans : "
+              "s'il en sort, le mouvement est inhabituel ; si le couloir s'élargit, l'action devient plus agitée."),
+            t("Aujourd'hui : cours {texte}.", texte=t(ind.interpreter_bollinger(dernier_cours, float(bandes[1].iloc[-1]), float(bandes[0].iloc[-1]))))))
     if avec_rsi:
         rsi_actuel = serie_rsi.iloc[-1]
-        st.caption(t("RSI actuel : {x:.0f} · {texte}.", x=rsi_actuel, texte=t(ind.interpreter_rsi(rsi_actuel))))
+        explications.append((COULEUR_RSI, t("RSI (indice de force relative)"),
+            t("Une note de 0 à 100 qui mesure la force des hausses et des baisses des 14 dernières séances. "
+              "Au-dessus de 70, l'action a beaucoup monté (surchauffe) ; sous 30, elle a beaucoup baissé (survente)."),
+            t("RSI actuel : {x:.0f} · {texte}.", x=rsi_actuel, texte=t(ind.interpreter_rsi(rsi_actuel)))))
     if avec_macd:
-        st.caption(t("MACD : {texte}.", texte=t(ind.interpreter_macd(macd_serie[0].iloc[-1], macd_serie[1].iloc[-1]))))
-    if bandes is not None and not bandes[0].empty:
-        st.caption(t("Bandes de Bollinger : cours {texte}.", texte=t(ind.interpreter_bollinger(float(cours_aff['Close'].iloc[-1]), float(bandes[1].iloc[-1]), float(bandes[0].iloc[-1])))))
-    if afficher_ma200 and (serie_ma200 is None or serie_ma200.empty):
-        st.caption(t("MA200 indisponible : cette action n'a pas encore 200 jours d'historique."))
+        explications.append((COULEUR_MACD, t("MACD"),
+            t("Compare une moyenne rapide (12 jours) et une moyenne lente (26 jours) pour mesurer l'élan du cours. "
+              "Quand la courbe MACD passe au-dessus de sa ligne de signal (orange), l'élan devient haussier ; en dessous, baissier."),
+            t("MACD : {texte}.", texte=t(ind.interpreter_macd(macd_serie[0].iloc[-1], macd_serie[1].iloc[-1])))))
+    if explications:
+        st.markdown(
+            f'<div class="tb-explic"><div class="tb-explic-titre">{html.escape(t("Comprendre les indicateurs"))}</div>'
+            + "".join(
+                f'<div class="tb-explic-ligne"><span class="tb-explic-point" style="background:{couleur}"></span><div>'
+                f'<b>{html.escape(nom)}</b> · {html.escape(explication)}'
+                f'<div class="tb-explic-lecture">{html.escape(lecture)}</div></div></div>'
+                for couleur, nom, explication, lecture in explications
+            )
+            + f'<div class="tb-explic-note">{html.escape(t("Ces indicateurs décrivent le passé : ce sont des repères pour réfléchir, pas des prévisions."))}</div></div>',
+            unsafe_allow_html=True,
+        )
 
 # ---------------------------------------------------------------
 # Signaux techniques : l'état actuel, quelle que soit la période affichée

@@ -178,6 +178,12 @@ div[data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stVerticalBlock
 .tb-stats {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }}
 .tb-stat {{ background: {TUILE}; border-radius: 14px; padding: 12px 14px; }}
 .tb-stat div:first-child {{ color: {TEXTE_DISCRET}; font-size: 12px; }}
+.tb-explic {{ background: {TUILE}; border-radius: 14px; padding: 14px 16px; margin-top: 12px; font-size: 13.5px; line-height: 1.5; }}
+.tb-explic-titre {{ font-weight: 600; font-size: 14px; margin-bottom: 8px; }}
+.tb-explic-ligne {{ display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }}
+.tb-explic-point {{ flex: 0 0 10px; height: 10px; border-radius: 50%; margin-top: 6px; }}
+.tb-explic-lecture {{ color: {TEXTE_DISCRET}; margin-top: 2px; }}
+.tb-explic-note {{ color: {TEXTE_DISCRET}; font-size: 12px; margin-top: 4px; }}
 .tb-stat div:last-child {{ font-family: "Space Grotesk"; font-size: 20px; font-weight: 600; margin-top: 4px; white-space: nowrap; }}
 
 /* ---------- Signaux, alertes ---------- */
