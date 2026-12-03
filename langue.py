@@ -95,6 +95,7 @@ EN = {
     "Livre sterling (£)": "Pound sterling (£)",
     "Yen japonais (¥)": "Japanese yen (¥)",
     "Yuan chinois (CN¥)": "Chinese yuan (CN¥)",
+    "Dollar zimbabwéen (Z$)": "Zimbabwean dollar (Z$)",
     "{a} = {x:.4f} {b} · taux actuel": "{a} = {x:.4f} {b} · current rate",
     "Taux de change indisponible : prix affichés dans leur devise d'origine.":
         "Exchange rate unavailable: prices shown in their original currency.",

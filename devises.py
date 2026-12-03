@@ -17,6 +17,7 @@ DEVISES = {
     "£": ("GBP", "Livre sterling (£)", "GBP=X"),
     "¥": ("JPY", "Yen japonais (¥)", "JPY=X"),
     "CN¥": ("CNY", "Yuan chinois (CN¥)", "CNY=X"),
+    "Z$": ("ZWL", "Dollar zimbabwéen (Z$)", "ZWL=X"),   # remplacé par le ZiG en 2024 : taux parfois indisponible
 }
 
 
